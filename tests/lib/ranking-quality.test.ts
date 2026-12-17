@@ -17,6 +17,10 @@ import fixture from "../fixtures/ranking-pool.json"
  * "Own genre" is the subject the book was fetched under. It is a proxy for
  * relevance, not ground truth, so the thresholds sit well below the measured
  * values and far above the broken ones.
+ *
+ * The figures quoted in the comments below were measured with six readers per
+ * genre (42 in all). The suite runs three per genre to stay quick; the old
+ * engine fails all three checks at either size.
  */
 
 interface FixtureBook {
@@ -47,7 +51,11 @@ const pool: Book[] = (fixture as FixtureBook[]).map((b) => ({
 }))
 
 const DECK = 15
-const SEEDS = [1, 2, 3, 4, 5, 6]
+const SEEDS = [1, 2, 3]
+// Each check scores ~400 real books for every simulated reader. That is a few
+// seconds on a laptop and more on a CI runner, so the default 5 s is not a
+// budget this file can be held to.
+const TIMEOUT_MS = 60_000
 
 // Deterministic, so a failure is reproducible rather than a flake.
 function rng(seed: number) {
@@ -112,7 +120,7 @@ describe("ranking quality on real books", () => {
       precision.push(deck.filter((s) => inGenre(s.book)).length / DECK)
     })
     expect(mean(precision)).toBeGreaterThan(0.9)
-  })
+  }, TIMEOUT_MS)
 
   it("gives no lift to a book whose author only shares a first name with a liked one", () => {
     // Measured: +99 places on average (264 at worst) when author names were
@@ -131,7 +139,7 @@ describe("ranking quality on real books", () => {
       placesGained.push(before - after)
     })
     expect(mean(placesGained)).toBeLessThan(5)
-  })
+  }, TIMEOUT_MS)
 
   it("does not hand one author a run of the deck", () => {
     // Measured: longest same-author run 1.05 on average, 2 at worst.
@@ -155,5 +163,5 @@ describe("ranking quality on real books", () => {
       longestRun.push(best)
     })
     expect(Math.max(...longestRun)).toBeLessThanOrEqual(3)
-  })
+  }, TIMEOUT_MS)
 })
