@@ -747,6 +747,41 @@ export function addPassedBookId(bookId: string, genres?: string[], moods?: strin
   }
 }
 
+/**
+ * Take back a pass (Undo).
+ *
+ * Undo used to restore the card on screen and nothing else: the id stayed in
+ * the passed list and the book's genres, moods and author stayed in the tally
+ * the ranker reads as "things this reader turns down". So a card brought back
+ * and then liked still counted against its own genre, and one brought back and
+ * passed again counted twice.
+ *
+ * Features are stored as flat lists with no per-book grouping, so this removes
+ * the LAST occurrence of each — the entries the pass being undone just added.
+ */
+export function removePassedBook(bookId: string, genres?: string[], moods?: string[], author?: string): void {
+  const passed = safeGetJSON<string[]>(PASSED_BOOKS_KEY, [])
+  if (passed.includes(bookId)) {
+    safeSetJSON(PASSED_BOOKS_KEY, passed.filter((id) => id !== bookId))
+  }
+  if (!genres && !moods && !author) return
+
+  const features = safeGetJSON<PassedFeatures>(PASSED_FEATURES_KEY, { genres: [], moods: [], authors: [] })
+  const dropLast = (list: string[], value: string) => {
+    const at = list.lastIndexOf(value)
+    if (at !== -1) list.splice(at, 1)
+  }
+  const next = {
+    genres: [...(features.genres ?? [])],
+    moods: [...(features.moods ?? [])],
+    authors: [...(features.authors ?? [])],
+  }
+  genres?.forEach((g) => dropLast(next.genres, g))
+  moods?.forEach((m) => dropLast(next.moods, m))
+  if (author) dropLast(next.authors, author)
+  safeSetJSON(PASSED_FEATURES_KEY, next)
+}
+
 /** Get all passed book IDs */
 export function getPassedBookIds(): string[] {
   return safeGetJSON<string[]>(PASSED_BOOKS_KEY, [])

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from "vitest"
-import { buildFeatureString, buildUserProfile, scoreBooks, applyMMR } from "@/lib/scoring-engine"
+import { authorToken, buildFeatureString, buildUserProfile, scoreBooks, applyMMR } from "@/lib/scoring-engine"
 import { addPassedBookId } from "@/lib/storage"
 import type { Book } from "@/lib/book-data"
 
@@ -31,7 +31,9 @@ describe("buildFeatureString", () => {
     const feature = buildFeatureString(book)
 
     expect(feature).toContain("dune")
-    expect(feature).toContain("frank herbert")
+    // One token for the whole name, never its separate words (see authorToken).
+    expect(feature).toContain(authorToken("Frank Herbert"))
+    expect(feature).not.toContain("frank herbert")
     expect(feature).toContain("science fiction")
     expect(feature).toContain("adventure")
     expect(feature).toContain("epic")
@@ -258,5 +260,96 @@ describe("author-level negative signal", () => {
     const bad = results.find((r) => r.book.id === "passed-author")!
     const good = results.find((r) => r.book.id === "fresh-author")!
     expect(good.finalScore).toBeGreaterThan(bad.finalScore)
+  })
+})
+
+describe("author identity", () => {
+  beforeEach(() => localStorage.clear())
+
+  const byGreen = (id: string) =>
+    makeBook({ id, title: `Quillon ${id}`, author: "John Green", genre: ["Mystery"], mood: ["Dark"], description: "" })
+
+  it("does not treat a shared first name as a shared author", () => {
+    const sameFirstName = makeBook({ id: "c1", title: "Vexmoor", author: "John Grisham", genre: ["Mystery"], mood: ["Dark"], description: "" })
+    const unrelated = makeBook({ id: "c2", title: "Vexmoor", author: "Mary Grisham", genre: ["Mystery"], mood: ["Dark"], description: "" })
+    const sameAuthor = makeBook({ id: "c3", title: "Vexmoor", author: "John Green", genre: ["Mystery"], mood: ["Dark"], description: "" })
+
+    const results = scoreBooks([sameFirstName, unrelated, sameAuthor], [byGreen("l1"), byGreen("l2"), byGreen("l3")])
+    const score = (id: string) => results.find((r) => r.book.id === id)!.finalScore
+
+    expect(score("c1")).toBeCloseTo(score("c2"), 6)
+    expect(score("c3")).toBeGreaterThan(score("c1"))
+  })
+
+  it("matches one author across punctuation, spacing and diacritics", () => {
+    expect(authorToken("J.K. Rowling")).toBe(authorToken("J. K. Rowling"))
+    expect(authorToken("Gabriel García Márquez")).toBe(authorToken("Gabriel Garcia Marquez"))
+    expect(authorToken("John Green")).not.toBe(authorToken("John Grisham"))
+  })
+
+  it("contributes nothing for a name with no Latin letters", () => {
+    expect(authorToken("村上春樹")).toBe("")
+  })
+})
+
+describe("pass signal is measured against the reader's own pass rate", () => {
+  beforeEach(() => localStorage.clear())
+
+  const fantasy = (id: string, extra: Partial<Book> = {}) =>
+    makeBook({
+      id, title: `Tome ${id}`, author: `Writer ${id}`, genre: ["Fantasy"], mood: ["Epic"], rating: 3.5,
+      description: "dragon magic kingdom quest wizard", ...extra,
+    })
+  const liked = () => ["l1", "l2", "l3", "l4", "l5"].map((id) => fantasy(id))
+  const candidates = () => [
+    fantasy("own-genre"),
+    makeBook({
+      id: "other-genre", title: "Harbour Lights", author: "Someone Else", genre: ["Romance"], mood: ["Romantic"],
+      rating: 3.5, description: "wedding paris love letters",
+    }),
+  ]
+  const scoreOf = (id: string) => scoreBooks(candidates(), liked()).find((r) => r.book.id === id)!.finalScore
+
+  it("does not turn passes inside the favourite genre into a dislike of it", () => {
+    const untouched = scoreOf("own-genre")
+    // An ordinary history: the reader is shown Fantasy, passes most of it.
+    for (let i = 0; i < 25; i++) addPassedBookId(`p${i}`, ["Fantasy"], ["Epic"], `Passed ${i}`)
+
+    expect(scoreOf("own-genre")).toBeCloseTo(untouched, 6)
+  })
+
+  it("still counts a genre that is passed and never liked", () => {
+    const untouched = scoreOf("other-genre")
+    for (let i = 0; i < 10; i++) addPassedBookId(`p${i}`, ["Romance"], ["Romantic"], `Passed ${i}`)
+
+    expect(scoreOf("other-genre")).toBeLessThan(untouched)
+  })
+})
+
+describe("applyMMR ordering", () => {
+  beforeEach(() => localStorage.clear())
+
+  it("separates near-duplicates even when asked for the whole list back", () => {
+    // What the deck's tail re-rank does: count === length. That call used to
+    // return its input untouched, so the tail was never diversified.
+    // Fantasy first, a little romance: both dragon books outscore the romance.
+    const liked = [
+      makeBook({
+        id: "liked", title: "Mixed Tastes", author: "Liked Writer", genre: ["Fantasy"],
+        mood: ["Epic"], description: "dragon magic kingdom quest wizard tower castle paris",
+      }),
+    ]
+    const a = makeBook({ id: "A", title: "Dragon Tower", author: "Author One", genre: ["Fantasy"], mood: ["Epic"], rating: 3.5, description: "dragon magic kingdom quest wizard tower" })
+    const twin = makeBook({ id: "A2", title: "Dragon Castle", author: "Author One", genre: ["Fantasy"], mood: ["Epic"], rating: 3.5, description: "dragon magic kingdom quest wizard castle" })
+    const c = makeBook({ id: "C", title: "Paris Hearts", author: "Author Three", genre: ["Romance"], mood: ["Romantic"], rating: 3.5, description: "romance love wedding paris cafe" })
+
+    const scored = scoreBooks([a, twin, c], liked)
+    // The premise: by relevance alone the twins sit next to each other.
+    expect(scored[2].book.id).toBe("C")
+
+    const ordered = applyMMR(scored, scored.length, 0.7).map((s) => s.book.id)
+
+    expect(ordered).toHaveLength(3)
+    expect(ordered[1]).toBe("C")
   })
 })

@@ -7,7 +7,7 @@ import { BookCard } from "./book-card"
 import { BookShowcase } from "./book-showcase"
 import { Button } from "@/components/ui/button"
 import { Book, UserPreferences } from "@/lib/book-data"
-import { addLikedBook, removeLikedBook, getLikedBooks, addPassedBookId, getPassedBookIds, getGenreOffset, advanceGenreOffset } from "@/lib/storage"
+import { addLikedBook, removeLikedBook, getLikedBooks, addPassedBookId, removePassedBook, getPassedBookIds, getGenreOffset, advanceGenreOffset } from "@/lib/storage"
 import { scoreBooks, applyMMR } from "@/lib/scoring-engine"
 import { getRecommendedBooks } from "@/lib/recommend-client"
 import { getBooksByCategory, bookSearchQueries, fetchPersonalizedBooks } from "@/lib/books-api"
@@ -574,6 +574,9 @@ export function SwipeInterface({ preferences, onRestart, onViewLibrary }: SwipeI
       setSessionLikedBooks(prev => prev.filter(b => b.id !== lastAction.book.id))
     } else {
       setPassedBooks(prev => prev.filter(b => b.id !== lastAction.book.id))
+      // Mirror of the like branch above: take the pass back out of storage too,
+      // or the ranker keeps counting a decision the reader reversed.
+      removePassedBook(lastAction.book.id, lastAction.book.genre, lastAction.book.mood, lastAction.book.author)
     }
 
     setUndoStack(prev => prev.slice(0, -1))
