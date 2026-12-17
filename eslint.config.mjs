@@ -14,7 +14,10 @@ const nextConfigs = Array.isArray(nextCoreWebVitals) ? nextCoreWebVitals : [next
 const config = [
   // .claude/design-refs holds design-handoff reference bundles (preview HTML +
   // runtime) — inspected in a browser, never shipped, not our code to lint.
-  { ignores: [".next/**", "node_modules/**", "out/**", "next-env.d.ts", ".claude/design-refs/**"] },
+  // .claude/worktrees holds other sessions' checkouts, build output included:
+  // their .next chunks reported 474 errors here that belong to no file in this
+  // tree (vitest.config.ts excludes the same folder for the same reason).
+  { ignores: [".next/**", "node_modules/**", "out/**", "next-env.d.ts", ".claude/design-refs/**", ".claude/worktrees/**"] },
   ...nextConfigs,
   {
     rules: {
